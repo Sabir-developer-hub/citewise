@@ -1,0 +1,38 @@
+{"query": "How many vacation days do employees get?", "doc": "employee-handbook.md", "must_contain": "25 working days"}
+{"query": "Can I roll over unused holiday to next year?", "doc": "employee-handbook.md", "must_contain": "carry over to the next year"}
+{"query": "How long can I work from abroad without approval?", "doc": "employee-handbook.md", "must_contain": "30 days"}
+{"query": "money for buying a desk and chair for home", "doc": "employee-handbook.md", "must_contain": "USD 600"}
+{"query": "When am I allowed to fly business class?", "doc": "employee-handbook.md", "must_contain": "8 hours"}
+{"query": "maternity or paternity leave length", "doc": "employee-handbook.md", "must_contain": "20 weeks"}
+{"query": "budget for training courses and books", "doc": "employee-handbook.md", "must_contain": "USD 1,500"}
+{"query": "Is SMS two-factor authentication allowed?", "doc": "security-policy.md", "must_contain": "SMS codes are not allowed"}
+{"query": "I lost my work laptop, what should I do?", "doc": "security-policy.md", "must_contain": "within 1 hour"}
+{"query": "Can I keep client data on my own phone?", "doc": "security-policy.md", "must_contain": "never be stored on personal devices"}
+{"query": "sharing salaries or contracts with an outside vendor", "doc": "security-policy.md", "must_contain": "data processing agreement"}
+{"query": "minimum password length", "doc": "security-policy.md", "must_contain": "16 characters"}
+{"query": "Why did the March database outage happen?", "doc": "postmortem-2026-03-14.md", "must_contain": "CONCURRENTLY"}
+{"query": "why didn't the database fail over automatically", "doc": "postmortem-2026-03-14.md", "must_contain": "health checks"}
+{"query": "how long were customers affected by the outage", "doc": "postmortem-2026-03-14.md", "must_contain": "95 minutes"}
+{"query": "follow-up tasks after the incident", "doc": "postmortem-2026-03-14.md", "must_contain": "Lint migrations"}
+{"query": "How long do you retain raw event data?", "doc": "product-faq.md", "must_contain": "13 months"}
+{"query": "GDPR right to be forgotten", "doc": "product-faq.md", "must_contain": "deletion API"}
+{"query": "Can my data be hosted in Europe?", "doc": "product-faq.md", "must_contain": "Frankfurt"}
+{"query": "Do you integrate with Snowflake?", "doc": "product-faq.md", "must_contain": "Snowflake"}
+{"query": "Is there a discount for universities?", "doc": "pricing.md", "must_contain": "50%"}
+{"query": "what happens if I exceed my monthly event quota", "doc": "pricing.md", "must_contain": "USD 0.10 per 10,000"}
+{"query": "Can I get my money back on a yearly subscription?", "doc": "pricing.md", "must_contain": "pro rata"}
+{"query": "cost of the Growth plan", "doc": "pricing.md", "must_contain": "USD 49 per seat"}
+{"query": "how many reviewers for a change to the billing code", "doc": "onboarding.md", "must_contain": "two reviews"}
+{"query": "When can I deploy to production without approval?", "doc": "onboarding.md", "must_contain": "08:00 and 16:00"}
+{"query": "how quickly must on-call respond to a page", "doc": "onboarding.md", "must_contain": "15 minutes"}
+{"query": "the test suite is slow, is there a faster option", "doc": "onboarding.md", "must_contain": "make test-fast"}
+{"query": "extra pay for being on call", "doc": "onboarding.md", "must_contain": "USD 300"}
+{"query": "what should a new engineer ship in the first week", "doc": "onboarding.md", "must_contain": "Ship a small change"}
+{"query": "#security-urgent", "doc": "security-policy.md", "must_contain": "#security-urgent"}
+{"query": "make setup", "doc": "onboarding.md", "must_contain": "make setup"}
+{"query": "CONCURRENTLY index migration", "doc": "postmortem-2026-03-14.md", "must_contain": "CONCURRENTLY"}
+{"query": "eu-west PostgreSQL", "doc": "postmortem-2026-03-14.md", "must_contain": "eu-west"}
+{"query": "BigQuery sync frequency", "doc": "product-faq.md", "must_contain": "BigQuery"}
+{"query": "USD 75", "doc": "employee-handbook.md", "must_contain": "USD 75"}
+{"query": "DPA", "doc": "security-policy.md", "must_contain": "DPA"}
+{"query": "Node 22", "doc": "onboarding.md", "must_contain": "Node 22"}

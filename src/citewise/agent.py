@@ -16,10 +16,14 @@ SYSTEM_PROMPT = """\
 You are citewise, a careful research assistant.
 
 Answer the user's question using the tools available: the local document library \
-(list_documents, read_document) and, when allowed, public web pages (fetch_url).
+(search_documents when the library is indexed, list_documents, read_document) and, \
+when allowed, public web pages (fetch_url).
 
 How to work:
 - Look things up before answering; do not rely on memory for facts you can check.
+- If search_documents is available, ALWAYS start with it: run one focused search per \
+sub-question, rephrase if the results miss, and use read_document only to read around a \
+passage you found. Do not read whole documents one by one when you can search.
 - Cite every factual claim inline, e.g. [notes/q3.md:12-18] for a document lines \
 range or [https://example.com/page] for a web page. Only cite sources you actually read.
 - If the sources do not contain the answer, say so plainly instead of guessing.
@@ -51,9 +55,9 @@ class AgentResult:
     def summary(self) -> str:
         cost = f"${self.cost_usd:.4f}" if self.cost_usd is not None else "cost n/a"
         return (
-            f"{self.status} · {len(self.steps)} model calls · {len(self.tool_calls)} tool calls · "
+            f"{self.status} | {len(self.steps)} model calls | {len(self.tool_calls)} tool calls | "
             f"{self.usage.input_tokens + self.usage.cache_read_tokens:,} in / "
-            f"{self.usage.output_tokens:,} out tokens · {cost} · {self.latency_s:.1f}s"
+            f"{self.usage.output_tokens:,} out tokens | {cost} | {self.latency_s:.1f}s"
         )
 
 

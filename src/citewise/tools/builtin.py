@@ -11,8 +11,26 @@ from urllib.parse import urlparse
 
 from citewise.tools.registry import ToolError
 
-TEXT_SUFFIXES = {".txt", ".md", ".rst", ".csv", ".json", ".html", ".htm"}
+TEXT_SUFFIXES = {
+    ".txt", ".md", ".rst", ".csv", ".json", ".html", ".htm",
+    ".py", ".js", ".ts", ".java", ".cpp", ".c", ".h", ".go", ".rs", ".toml", ".yml", ".yaml",
+}
 MAX_FETCH_BYTES = 2_000_000
+MAX_DOC_BYTES = 5_000_000
+
+
+def iter_documents(root: Path) -> list[Path]:
+    """Readable text files under root, skipping hidden folders (.git, .venv, the index...)."""
+    out = []
+    for p in root.rglob("*"):
+        rel = p.relative_to(root)
+        if any(part.startswith(".") or part in ("node_modules", "__pycache__")
+               for part in rel.parts[:-1]):
+            continue
+        if (p.is_file() and p.suffix.lower() in TEXT_SUFFIXES and not p.name.startswith(".")
+                and p.stat().st_size <= MAX_DOC_BYTES):
+            out.append(p)
+    return sorted(out)
 
 
 class DocumentLibrary:
@@ -27,17 +45,21 @@ class DocumentLibrary:
         p = (self.root / rel).resolve()
         if not p.is_relative_to(self.root):
             raise ToolError("Path is outside the document library.")
+        if any(part.startswith(".") for part in p.relative_to(self.root).parts):
+            raise ToolError("Hidden files and folders are not readable.")
         return p
 
     def list_documents(self) -> str:
         """List the documents available in the local library, with their sizes."""
-        files = sorted(
-            p for p in self.root.rglob("*") if p.is_file() and p.suffix.lower() in TEXT_SUFFIXES
-        )
+        files = iter_documents(self.root)
         if not files:
             return "The library is empty."
-        return "\n".join(f"{p.relative_to(self.root).as_posix()} ({p.stat().st_size} bytes)"
-                         for p in files)
+        shown = files[:300]
+        listing = "\n".join(f"{p.relative_to(self.root).as_posix()} ({p.stat().st_size} bytes)"
+                            for p in shown)
+        if len(files) > len(shown):
+            listing += f"\n... and {len(files) - len(shown)} more. Use search_documents."
+        return listing
 
     def read_document(self, path: str, start_line: int = 1, max_lines: int = 200) -> str:
         """Read part of a document from the local library. Lines are numbered for citation.
@@ -50,7 +72,7 @@ class DocumentLibrary:
         p = self._resolve(path)
         if not p.is_file() or p.suffix.lower() not in TEXT_SUFFIXES:
             raise ToolError(f"No readable document at {path!r}. Use list_documents first.")
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = p.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         start = max(start_line, 1)
         chunk = lines[start - 1 : start - 1 + min(max(max_lines, 1), 500)]
         body = "\n".join(f"{start + i}: {line}" for i, line in enumerate(chunk))

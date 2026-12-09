@@ -12,7 +12,8 @@ from google.genai import types
 
 from citewise.types import StopReason, ToolCall, ToolResult, ToolSpec, Turn, Usage
 
-DEFAULT_MODEL = os.environ.get("CITEWISE_GEMINI_MODEL", "gemini-3.5-flash")
+# Flash-Lite: fast, with the most generous free-tier daily quota. Override per run with --model.
+DEFAULT_MODEL = os.environ.get("CITEWISE_GEMINI_MODEL", "gemini-3.1-flash-lite")
 REQUEST_TIMEOUT_MS = 120_000
 
 _REFUSALS = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "MODEL_ARMOR"}

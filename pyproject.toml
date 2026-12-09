@@ -9,7 +9,7 @@ description = "A research agent that answers questions from documents and the we
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["anthropic>=2.0"]
+dependencies = ["anthropic>=2.0", "numpy>=1.26"]
 
 [project.optional-dependencies]
 gemini = ["google-genai>=1.0"]
@@ -30,3 +30,4 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["SIM905"]  # "a b c".split() is clearer than a long list literal for word lists

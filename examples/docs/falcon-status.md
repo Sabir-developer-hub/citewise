@@ -1,4 +1,4 @@
-﻿# Project Falcon: status notes
+# Project Falcon: status notes
 
 ## Timeline
 - Kickoff: 3 March 2026.
