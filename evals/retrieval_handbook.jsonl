@@ -36,3 +36,8 @@
 {"query": "USD 75", "doc": "employee-handbook.md", "must_contain": "USD 75"}
 {"query": "DPA", "doc": "security-policy.md", "must_contain": "DPA"}
 {"query": "Node 22", "doc": "onboarding.md", "must_contain": "Node 22"}
+{"query": "how much did the database outage cost us", "doc": "board-update-q3-2026.pdf", "must_contain": "USD 60,000"}
+{"query": "What is our annual recurring revenue?", "doc": "board-update-q3-2026.pdf", "must_contain": "USD 4.2 million"}
+{"query": "how many engineers do we employ", "doc": "board-update-q3-2026.pdf", "must_contain": "31 engineers"}
+{"query": "priorities for next quarter", "doc": "board-update-q3-2026.pdf", "must_contain": "Q4 priorities"}
+{"query": "net revenue retention", "doc": "board-update-q3-2026.pdf", "must_contain": "112 percent"}

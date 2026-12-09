@@ -157,16 +157,27 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="citewise", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    ask = sub.add_parser("ask", help="answer a question with cited sources")
-    ask.add_argument("question")
-    ask.add_argument("--docs", help="folder of documents the agent may read")
-    ask.add_argument("--no-web", action="store_true", help="do not allow fetching web pages")
-    ask.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
-                     choices=["claude", "gemini"])
-    ask.add_argument("--model", help="model id (provider default if omitted)")
-    ask.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
-    ask.add_argument("--max-steps", type=int, default=12)
-    ask.add_argument("-v", "--verbose", action="store_true")
+    agent_args = argparse.ArgumentParser(add_help=False)
+    agent_args.add_argument("question")
+    agent_args.add_argument("--docs", help="folder of documents the agent may read")
+    agent_args.add_argument("--no-web", action="store_true",
+                            help="no web search or web pages: documents only")
+    agent_args.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
+                            choices=["claude", "gemini"])
+    agent_args.add_argument("--model", help="model id (provider default if omitted)")
+    agent_args.add_argument("--effort", default="medium",
+                            choices=["low", "medium", "high", "xhigh"])
+    agent_args.add_argument("--max-steps", type=int, default=12)
+    agent_args.add_argument("--strict", action="store_true",
+                            help="exit with code 3 if any citation fails verification")
+    agent_args.add_argument("--repairs", type=int, default=1,
+                            help="rounds of automatic citation repair (0 to disable)")
+    agent_args.add_argument("-v", "--verbose", action="store_true")
+
+    sub.add_parser("ask", parents=[agent_args], help="answer a question with cited sources")
+    rep = sub.add_parser("report", parents=[agent_args],
+                         help="write a Markdown research report with a checked source list")
+    rep.add_argument("--out", default="report.md", help="output file (default report.md)")
 
     idx = sub.add_parser("index", help="build or update the search index for a folder")
     idx.add_argument("docs")
@@ -196,6 +207,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "search":
         return cmd_search(args)
 
+    return cmd_agent(args, ap)
+
+
+def cmd_agent(args, ap: argparse.ArgumentParser) -> int:
+    from citewise.report import REPORT_INSTRUCTIONS, render_report
+    from citewise.tools import default_backend, make_web_search
+    from citewise.verify import answer_with_verification
+
     registry = ToolRegistry()
     if args.docs:
         try:
@@ -203,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:
             return _fail(e)
     if not args.no_web:
+        registry.register(make_web_search(default_backend()))
         registry.register(fetch_url)
     if not registry.specs:
         ap.error("no tools enabled: pass --docs and/or allow the web")
@@ -216,15 +236,33 @@ def main(argv: list[str] | None = None) -> int:
         max_steps=args.max_steps,
         on_event=_printer(args.verbose),
     )
+    prompt = args.question + (REPORT_INSTRUCTIONS if args.cmd == "report" else "")
+
+    def on_repair(n: int, report) -> None:
+        print(f"  [{report.summary()}] -> repair round {n}", file=sys.stderr)
+
     try:
-        result = agent.run(args.question)
+        result, cites, rounds = answer_with_verification(
+            agent, prompt, args.docs, max_repairs=args.repairs, on_repair=on_repair)
     except KeyboardInterrupt:
         return 130
     except Exception as e:
         return _fail(e)
-    print(result.answer)
+
+    if args.cmd == "report":
+        Path(args.out).write_text(
+            render_report(args.question, result, cites, args.provider, args.docs, rounds),
+            encoding="utf-8")
+        print(f"report written to {args.out}")
+    else:
+        print(result.answer)
     print(f"\n[{result.summary()}]", file=sys.stderr)
-    return 0 if result.status == "done" else 1
+    print(f"[{cites.summary()}]", file=sys.stderr)
+    for chk in cites.failed:
+        print(f"  ! {chk.citation.raw}: {chk.status} ({chk.detail})", file=sys.stderr)
+    if result.status != "done":
+        return 1
+    return 3 if args.strict and not cites.ok else 0
 
 
 if __name__ == "__main__":

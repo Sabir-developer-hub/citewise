@@ -15,8 +15,9 @@ from pathlib import Path
 
 import numpy as np
 
+from citewise.loaders import is_pdf, load_pdf_pages, load_text
 from citewise.rag.bm25 import BM25
-from citewise.rag.chunker import CHUNKER_VERSION, Chunk, chunk_document
+from citewise.rag.chunker import CHUNKER_VERSION, Chunk, chunk_document, chunk_pdf
 from citewise.rag.embeddings import Embedder, get_embedder
 from citewise.tools.builtin import iter_documents
 
@@ -96,8 +97,14 @@ class Index:
                         vec_rows.append(old.vectors[i])
                 reused += 1
                 continue
-            text = path.read_text(encoding="utf-8-sig", errors="replace")
-            for c in chunk_document(rel, text, max_chars):
+            try:
+                new_chunks = (chunk_pdf(rel, load_pdf_pages(path), max_chars) if is_pdf(path)
+                              else chunk_document(rel, load_text(path), max_chars))
+            except Exception as e:  # one unreadable file must not break the whole index
+                if progress:
+                    progress(f"skipped {rel}: {e}")
+                continue  # hash stays recorded, so it is retried only when the file changes
+            for c in new_chunks:
                 to_embed.append(len(chunks))
                 chunks.append(c)
                 if embedder is not None:

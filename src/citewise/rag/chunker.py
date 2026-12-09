@@ -8,7 +8,7 @@ from dataclasses import dataclass
 _MD_HEADING = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 _PY_DEF = re.compile(r"^(\s*)(?:async\s+def|def|class)\s+(\w+)")
 MARKDOWN_SUFFIXES = (".md", ".markdown")
-CHUNKER_VERSION = 3  # bump when chunking changes, so saved indexes are rebuilt
+CHUNKER_VERSION = 4  # bump when chunking changes, so saved indexes are rebuilt
 
 
 def _md_heading(line: str) -> tuple[int, str] | None:
@@ -41,9 +41,12 @@ class Chunk:
     end_line: int  # 1-based, inclusive
     text: str
     heading: str = ""  # Markdown heading path, e.g. "Falcon > Budget"
+    page: int | None = None  # PDFs: line numbers are within this page; cite by page
 
     @property
     def cite(self) -> str:
+        if self.page is not None:
+            return f"{self.doc}:p{self.page}"
         if self.start_line == self.end_line:
             return f"{self.doc}:{self.start_line}"
         return f"{self.doc}:{self.start_line}-{self.end_line}"
@@ -51,6 +54,8 @@ class Chunk:
     def for_embedding(self) -> str:
         """Text sent to the embedding model: document and section give context."""
         ctx = f"{self.doc}" + (f" > {self.heading}" if self.heading else "")
+        if self.page is not None:
+            ctx += f" (page {self.page})"
         return f"{ctx}\n{self.text}"
 
 
@@ -132,3 +137,12 @@ def chunk_document(doc: str, text: str, max_chars: int = 1200,
         cur_len += size
     emit()
     return chunks
+
+
+def chunk_pdf(doc: str, pages, max_chars: int = 1200) -> list[Chunk]:
+    """One or more chunks per PDF page. Chunks never span pages, so each cites one page."""
+    out: list[Chunk] = []
+    for page in pages:
+        for c in chunk_document(f"{doc}#page", page.text, max_chars):
+            out.append(Chunk(doc, c.start_line, c.end_line, c.text, "", page.number))
+    return out

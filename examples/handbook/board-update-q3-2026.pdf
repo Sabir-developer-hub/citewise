@@ -1,0 +1,54 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 331 >>
+stream
+BT /F1 11 Tf 72 740 Td 15 TL (Kestrel Analytics - Board update, Q3 2026) Tj T* () Tj T* (Highlights) Tj T* (Annual recurring revenue reached USD 4.2 million, up 38 percent year over year.) Tj T* (Net revenue retention was 112 percent.) Tj T* (Gross margin improved to 78 percent after moving batch jobs to spot instances.) Tj T* ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 371 >>
+stream
+BT /F1 11 Tf 72 740 Td 15 TL (Customers and product) Tj T* () Tj T* (We signed 46 new Growth customers and 3 Enterprise customers in Q3.) Tj T* (The EU region now hosts 41 percent of all customer data.) Tj T* (The March database outage cost an estimated USD 60,000 in service credits.) Tj T* (Migration linting in CI has blocked 7 unsafe migrations since April.) Tj T* ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 312 >>
+stream
+BT /F1 11 Tf 72 740 Td 15 TL (People and plans) Tj T* () Tj T* (Headcount is 58, including 31 engineers. Voluntary attrition was 6 percent.) Tj T* (Q4 priorities: launch the search index for large accounts, cut p95 dashboard) Tj T* (latency below 1 second, and open a payroll entity in the Netherlands.) Tj T* ET
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000323 00000 n 
+0000000705 00000 n 
+0000000831 00000 n 
+0000001253 00000 n 
+0000001379 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1742
+%%EOF

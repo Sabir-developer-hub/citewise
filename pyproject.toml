@@ -13,7 +13,8 @@ dependencies = ["anthropic>=2.0", "numpy>=1.26"]
 
 [project.optional-dependencies]
 gemini = ["google-genai>=1.0"]
-dev = ["pytest>=8", "ruff>=0.6", "google-genai>=1.0"]
+pdf = ["pypdf>=4"]
+dev = ["pytest>=8", "ruff>=0.6", "google-genai>=1.0", "pypdf>=4"]
 
 [project.scripts]
 citewise = "citewise.cli:main"
