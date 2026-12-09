@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "citewise"
+version = "0.1.0"
+description = "A research agent that answers questions from documents and the web, with citations, evals and cost tracking."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["anthropic>=2.0"]
+
+[project.optional-dependencies]
+gemini = ["google-genai>=1.0"]
+dev = ["pytest>=8", "ruff>=0.6", "google-genai>=1.0"]
+
+[project.scripts]
+citewise = "citewise.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/citewise"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
