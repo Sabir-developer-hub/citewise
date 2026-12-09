@@ -44,7 +44,7 @@ def _excerpt(root: Path | None, target: str, start: int | None, end: int | None,
 
 def render_report(question: str, result: AgentResult, citations: CitationReport,
                   provider: str, library_root: str | Path | None = None,
-                  repairs: int = 0) -> str:
+                  repairs: int = 0, judgement=None) -> str:
     root = Path(library_root).resolve() if library_root else None
     models = sorted({s.turn.model for s in result.steps})
     lines = [result.answer.strip(), "", "---", "", "## Sources", ""]
@@ -68,6 +68,7 @@ def render_report(question: str, result: AgentResult, citations: CitationReport,
         "- ✅ the agent read the cited passage in this run · ⚠️ seen only as a search snippet "
         "· ❌ never read, out of range or missing",
         "- Citation checks confirm *where* a claim comes from, not that the passage supports it.",
+        *_claim_section(judgement),
         "",
         "## Run details",
         "",
@@ -80,3 +81,19 @@ def render_report(question: str, result: AgentResult, citations: CitationReport,
         f"{result.latency_s:.1f}s",
     ]
     return "\n".join(lines) + "\n"
+
+
+_VERDICT_ICON = {"supported": "✅", "partial": "⚠️", "unsupported": "❌"}
+
+
+def _claim_section(judgement) -> list[str]:
+    """Judge results: the summary plus one line per claim that is not fully supported."""
+    if judgement is None:
+        return []
+    head = f"- {judgement.summary()}" + (f" · judge: {judgement.model}" if judgement.model else "")
+    out = ["", "## Claim support (judge model)", "", head]
+    for c in judgement.claims:
+        if c.verdict != "supported":
+            out.append(f"- {_VERDICT_ICON[c.verdict]} {c.verdict}: \"{c.claim}\" "
+                       f"[{', '.join(c.cites)}]: {c.reason}")
+    return out

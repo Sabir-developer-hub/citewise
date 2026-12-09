@@ -154,6 +154,9 @@ def _library_tools(docs: str, registry: ToolRegistry) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
+    for stream in (sys.stdout, sys.stderr):  # Windows consoles may not encode ✓, ✅ etc.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(prog="citewise", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -173,6 +176,14 @@ def main(argv: list[str] | None = None) -> int:
     agent_args.add_argument("--repairs", type=int, default=1,
                             help="rounds of automatic citation repair (0 to disable)")
     agent_args.add_argument("-v", "--verbose", action="store_true")
+    judge_help = ("model for the judge (default: CITEWISE_JUDGE_MODEL, or a different "
+                  "model than the agent's)")
+    judge_args = argparse.ArgumentParser(add_help=False)
+    judge_args.add_argument("--judge-model", help=judge_help)
+    agent_args.add_argument("--judge-model", help=judge_help)
+    agent_args.add_argument("--judge", action="store_true",
+                            help="also check that each cited passage supports its claim "
+                                 "(one extra model call)")
 
     sub.add_parser("ask", parents=[agent_args], help="answer a question with cited sources")
     rep = sub.add_parser("report", parents=[agent_args],
@@ -199,9 +210,55 @@ def main(argv: list[str] | None = None) -> int:
                     help="hybrid keyword:vector weights to compare, e.g. 1:1,0.5:1,0.3:1")
     ev.add_argument("--show-misses", action="store_true")
 
+    ea = sub.add_parser("eval-answers", parents=[judge_args],
+                        help="run the agent on a question set and score the answers")
+    ea.add_argument("--cases", required=True, help="JSONL file of answer cases")
+    ea.add_argument("--docs", help="document folder (omit for web-only cases)")
+    ea.add_argument("--no-web", action="store_true")
+    ea.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
+                    choices=["claude", "gemini"])
+    ea.add_argument("--model")
+    ea.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
+    ea.add_argument("--max-steps", type=int, default=12)
+    ea.add_argument("--repairs", type=int, default=1)
+    ea.add_argument("--only", help="comma-separated case ids to run")
+    ea.add_argument("--out", default="eval-results", help="folder for results.jsonl and "
+                                                         "scorecard.md (resumes if present)")
+    ea.add_argument("--fresh", action="store_true", help="ignore earlier results in --out")
+    ea.add_argument("--rejudge", action="store_true",
+                    help="score saved answers again with the current judge (agent not re-run)")
+    ea.add_argument("--min-fact-recall", type=float,
+                    help="exit with code 3 if fact recall is below this (0-1), for CI")
+    ea.add_argument("--min-supported", type=float,
+                    help="exit with code 3 if the share of supported claims is below this")
+
+    ej = sub.add_parser("eval-judge", parents=[judge_args],
+                        help="measure the judge against hand-labelled claim verdicts")
+    ej.add_argument("--cases", required=True)
+    ej.add_argument("--docs", required=True)
+    ej.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
+                    choices=["claude", "gemini"])
+    ej.add_argument("--max-false-passes", type=int,
+                    help="exit with code 3 if more bad claims than this are judged supported")
+
     args = ap.parse_args(argv)
+    if args.cmd == "eval-judge":
+        from citewise.evals.judge_calibration import calibrate, load_calibration
+
+        try:
+            report = calibrate(load_calibration(args.cases), _make_judge(args), args.docs,
+                               progress=lambda m: print(f"  {m}", file=sys.stderr))
+        except Exception as e:
+            return _fail(e)
+        print(report.table())
+        fp, _ = report.false_pass
+        if report.errors:
+            return 1
+        return 3 if args.max_false_passes is not None and fp > args.max_false_passes else 0
     if args.cmd == "eval-retrieval":
         return cmd_eval_retrieval(args)
+    if args.cmd == "eval-answers":
+        return cmd_eval_answers(args)
     if args.cmd == "index":
         return cmd_index(args)
     if args.cmd == "search":
@@ -210,20 +267,88 @@ def main(argv: list[str] | None = None) -> int:
     return cmd_agent(args, ap)
 
 
-def cmd_agent(args, ap: argparse.ArgumentParser) -> int:
-    from citewise.report import REPORT_INSTRUCTIONS, render_report
+JUDGE_DEFAULTS = {"gemini": "gemini-3.5-flash-lite"}  # different model, separate quota
+
+
+def _make_judge(args):
+    from citewise.evals.judge import Judge
+
+    model = args.judge_model or os.environ.get("CITEWISE_JUDGE_MODEL") \
+        or JUDGE_DEFAULTS.get(args.provider)
+    kwargs = {"model": model} if model else {}
+    return Judge(get_provider(args.provider, **kwargs))
+
+
+def _build_registry(args) -> ToolRegistry:
     from citewise.tools import default_backend, make_web_search
-    from citewise.verify import answer_with_verification
 
     registry = ToolRegistry()
     if args.docs:
-        try:
-            _library_tools(args.docs, registry)
-        except Exception as e:
-            return _fail(e)
+        _library_tools(args.docs, registry)
     if not args.no_web:
         registry.register(make_web_search(default_backend()))
         registry.register(fetch_url)
+    return registry
+
+
+def cmd_eval_answers(args) -> int:
+    from citewise.evals.answers import load_answer_cases, run_eval, scorecard
+
+    cases = load_answer_cases(args.cases)
+    if args.only:
+        wanted = set(args.only.split(","))
+        cases = [c for c in cases if c.id in wanted]
+    try:
+        registry = _build_registry(args)
+        judge = _make_judge(args)
+    except Exception as e:
+        return _fail(e)
+    if not registry.specs:
+        print("no tools enabled: pass --docs and/or allow the web", file=sys.stderr)
+        return 2
+    kwargs = {"effort": args.effort}
+    if args.model:
+        kwargs["model"] = args.model
+
+    def make_agent() -> Agent:
+        return Agent(get_provider(args.provider, **kwargs), registry,
+                     max_steps=args.max_steps)
+
+    out = Path(args.out)
+    results = run_eval(cases, make_agent, judge, args.docs, out, args.repairs, args.fresh,
+                       progress=lambda m: print(m, file=sys.stderr),
+                       rejudge_saved=args.rejudge)
+    card = scorecard(results, f"Answer eval: {Path(args.cases).name}")
+    (out / "scorecard.md").write_text(card, encoding="utf-8")
+    print(card)
+    missing = len(cases) - len(results)
+    if missing:
+        print(f"{missing} case(s) not finished: re-run the same command to resume.",
+              file=sys.stderr)
+        return 1
+
+    facts = [(sum(r.facts_present), len(r.facts)) for r in results if r.answerable]
+    recall = sum(a for a, _ in facts) / max(1, sum(b for _, b in facts))
+    claims = [c for r in results for c in r.claims]
+    supported = sum(c["verdict"] == "supported" for c in claims) / max(1, len(claims))
+    failed = []
+    if args.min_fact_recall is not None and recall < args.min_fact_recall:
+        failed.append(f"fact recall {recall:.0%} < {args.min_fact_recall:.0%}")
+    if args.min_supported is not None and supported < args.min_supported:
+        failed.append(f"supported claims {supported:.0%} < {args.min_supported:.0%}")
+    for f in failed:
+        print(f"FAIL: {f}", file=sys.stderr)
+    return 3 if failed else 0
+
+
+def cmd_agent(args, ap: argparse.ArgumentParser) -> int:
+    from citewise.report import REPORT_INSTRUCTIONS, render_report
+    from citewise.verify import answer_with_verification
+
+    try:
+        registry = _build_registry(args)
+    except Exception as e:
+        return _fail(e)
     if not registry.specs:
         ap.error("no tools enabled: pass --docs and/or allow the web")
 
@@ -249,9 +374,18 @@ def cmd_agent(args, ap: argparse.ArgumentParser) -> int:
     except Exception as e:
         return _fail(e)
 
+    judgement = None
+    if args.judge and result.status == "done":
+        try:
+            judgement = _make_judge(args).judge(args.question, result.answer,
+                                                result.tool_outputs, args.docs)
+        except Exception as e:
+            print(f"  judge failed: {e}", file=sys.stderr)
+
     if args.cmd == "report":
         Path(args.out).write_text(
-            render_report(args.question, result, cites, args.provider, args.docs, rounds),
+            render_report(args.question, result, cites, args.provider, args.docs, rounds,
+                          judgement),
             encoding="utf-8")
         print(f"report written to {args.out}")
     else:
@@ -260,6 +394,11 @@ def cmd_agent(args, ap: argparse.ArgumentParser) -> int:
     print(f"[{cites.summary()}]", file=sys.stderr)
     for chk in cites.failed:
         print(f"  ! {chk.citation.raw}: {chk.status} ({chk.detail})", file=sys.stderr)
+    if judgement is not None:
+        print(f"[{judgement.summary()}]", file=sys.stderr)
+        for c in judgement.claims:
+            if c.verdict != "supported":
+                print(f"  ! {c.verdict}: {c.claim[:90]} -- {c.reason}", file=sys.stderr)
     if result.status != "done":
         return 1
     return 3 if args.strict and not cites.ok else 0
