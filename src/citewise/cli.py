@@ -248,10 +248,22 @@ def main(argv: list[str] | None = None) -> int:
     ej.add_argument("--max-false-passes", type=int,
                     help="exit with code 3 if more bad claims than this are judged supported")
 
+    sv = sub.add_parser("serve", parents=[judge_args],
+                        help="local web UI: ask questions in the browser")
+    sv.add_argument("--docs", help="document folder the agent may read (fixed for the server)")
+    sv.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
+                    choices=PROVIDERS)
+    sv.add_argument("--model")
+    sv.add_argument("--host", default="127.0.0.1",
+                    help="address to listen on (default: this computer only)")
+    sv.add_argument("--port", type=int, default=8000)
+
     cr = sub.add_parser("compare-runs", help="compare saved eval-answers runs side by side")
     cr.add_argument("runs", nargs="+", help="eval-answers output folders")
 
     args = ap.parse_args(argv)
+    if args.cmd == "serve":
+        return cmd_serve(args)
     if args.cmd == "compare-runs":
         from citewise.evals.answers import compare_table, load_results
 
@@ -311,6 +323,28 @@ def _build_registry(args) -> ToolRegistry:
         registry.register(make_web_search(default_backend()))
         registry.register(fetch_url)
     return registry
+
+
+def cmd_serve(args) -> int:
+    try:
+        import uvicorn
+
+        from citewise.web.app import create_app
+    except ImportError:
+        print('error: the web UI needs extra packages: pip install -e ".[web]"', file=sys.stderr)
+        return 2
+    if args.docs and not Path(args.docs).is_dir():
+        print(f"error: --docs {args.docs} is not a folder", file=sys.stderr)
+        return 2
+
+    def build_registry(web: bool) -> ToolRegistry:
+        return _build_registry(argparse.Namespace(docs=args.docs, no_web=not web))
+
+    app = create_app(provider=args.provider, docs=args.docs, build_registry=build_registry,
+                     make_judge=lambda: _make_judge(args), model=args.model)
+    print(f"citewise UI on http://{args.host}:{args.port}  (Ctrl+C to stop)", file=sys.stderr)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
 
 
 def cmd_eval_answers(args) -> int:

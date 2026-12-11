@@ -28,6 +28,7 @@ _DOC_REF = re.compile(
     r"^(?P<path>[^\s:][^:]*?):(?:p(?P<page>\d+)|(?P<s>\d+)(?:\s*-\s*(?P<e>\d+))?)$"
 )
 _URL_REF = re.compile(r"^https?://\S+$")
+_SHORT_REF = re.compile(r"^(?:p\d+|\d+(?:\s*-\s*\d+)?)$")
 _SPLIT = re.compile(r"\s*[;,]\s+")
 
 # Headers our tools put on their output (see tools/builtin.py and rag/tool.py).
@@ -107,15 +108,20 @@ def parse_citations(text: str) -> list[Citation]:
     seen: set[str] = set()
     out: list[Citation] = []
     for block in _BLOCK.findall(text):
+        last_path = None
         for part in _SPLIT.split(block.strip()):
             part = part.strip()
+            # Shorthand for the same file: "[notes.md:3, 13-18]" or "[report.pdf:p2, p5]".
+            if last_path and _SHORT_REF.match(part):
+                part = f"{last_path}:{part}"
+            m = _DOC_REF.match(part)
+            last_path = m.group("path").strip() if m else None
             if part in seen:
                 continue
             if _URL_REF.match(part):
                 out.append(Citation(part, "url", _norm_url(part)))
                 seen.add(part)
                 continue
-            m = _DOC_REF.match(part)
             if not m:
                 continue  # not a citation: e.g. "[x]" checkbox or "[note]"
             seen.add(part)

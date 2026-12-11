@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>citewise</title>
+<style>
+  :root { --ink:#1c2430; --muted:#5d6b7c; --line:#e3e8ef; --accent:#1f4e79; --bg:#f6f8fb;
+          --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color:var(--ink); background:var(--bg); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { margin:0; font-size:28px; color:var(--accent); }
+  .sub { color:var(--muted); margin:4px 0 24px; }
+  form { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  textarea { width:100%; min-height:72px; resize:vertical; font:inherit; padding:10px 12px;
+             border:1px solid var(--line); border-radius:8px; }
+  textarea:focus { outline:2px solid #9cc3ea; border-color:transparent; }
+  .row { display:flex; gap:18px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  .row label { color:var(--muted); font-size:14px; display:flex; gap:6px; align-items:center; }
+  button { margin-left:auto; background:var(--accent); color:#fff; border:0; border-radius:8px;
+           padding:9px 20px; font:600 15px system-ui, sans-serif; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .examples { margin-top:10px; font-size:13px; color:var(--muted); }
+  .examples a { color:var(--accent); cursor:pointer; margin-right:12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 20px;
+          margin-top:18px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);
+             margin:0 0 10px; }
+  #steps div { font:13px/1.7 ui-monospace, Consolas, monospace; color:var(--muted); }
+  #steps div::before { content:"→ "; color:var(--accent); }
+  #answer h1, #answer h2, #answer h3 { color:var(--ink); margin:18px 0 6px; font-size:19px; }
+  #answer h1:first-child, #answer h2:first-child { margin-top:0; }
+  #answer code { background:#eef2f6; padding:1px 5px; border-radius:4px; font-size:14px; }
+  .cite { font:600 12px ui-monospace, Consolas, monospace; padding:1px 6px; border-radius:10px;
+          text-decoration:none; white-space:nowrap; border:1px solid; }
+  .s-ok { color:var(--ok); border-color:#aee0bb; background:#effaf2; }
+  .s-snippet_only { color:var(--warn); border-color:#f0d58c; background:#fff8e6; }
+  .s-bad { color:var(--bad); border-color:#f4b6b9; background:#fff0f0; }
+  .source { padding:10px 0; border-top:1px solid var(--line); }
+  .source:first-of-type { border-top:0; }
+  .source .excerpt { color:var(--muted); font-size:14px; margin:4px 0 0 2px;
+                     border-left:3px solid var(--line); padding-left:10px; }
+  .flag { color:var(--warn); font-size:14px; margin:6px 0; }
+  .stats { font-size:13px; color:var(--muted); }
+  .error { color:var(--bad); }
+  .spin { display:inline-block; width:12px; height:12px; border:2px solid #b8c6d6;
+          border-top-color:var(--accent); border-radius:50%; animation:r 1s linear infinite;
+          vertical-align:-1px; margin-right:6px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>citewise</h1>
+  <p class="sub" id="sub">Answers with citations that are checked before you see them.</p>
+
+  <form id="f">
+    <textarea id="q" placeholder="Ask a question about the documents…" required></textarea>
+    <div class="row">
+      <label><input type="checkbox" id="web"> Search the web too</label>
+      <label><input type="checkbox" id="judge"> Check claims with a judge model</label>
+      <button id="go">Ask</button>
+    </div>
+    <div class="examples" id="examples">Try:
+      <a>What caused the March outage, and what did it cost?</a>
+      <a>Have all the outage action items been completed?</a>
+      <a>What is the CEO's salary?</a>
+    </div>
+  </form>
+
+  <section class="card" id="stepsCard" hidden><h2>Agent steps</h2><div id="steps"></div></section>
+  <section class="card" id="answerCard" hidden><h2>Answer</h2><div id="answer"></div>
+    <p class="stats" id="stats"></p></section>
+  <section class="card" id="sourcesCard" hidden><h2>Sources</h2><div id="sources"></div>
+    <p class="stats" id="verify"></p><div id="judgeOut"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const BAD = new Set(["not_read", "bad_range", "missing", "not_fetched"]);
+const ICON = { ok: "✅", snippet_only: "⚠️" };
+const cls = (st) => "cite s-" + (BAD.has(st) ? "bad" : st);
+
+fetch("/api/config").then(r => r.json()).then(c => {
+  $("sub").textContent = `Answers with citations that are checked before you see them · ` +
+    `${c.docs ? "documents: " + c.docs + " · " : ""}${c.provider} (${c.model})`;
+});
+document.querySelectorAll("#examples a").forEach(a =>
+  a.onclick = () => { $("q").value = a.textContent; $("q").focus(); });
+
+// Minimal Markdown: everything is escaped first, then a few safe patterns are added back.
+function render(md, status) {
+  const inline = (t) => esc(t)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\[\]]+)\](?!\()/g, (m, inner) => {
+      // Same rules as the checker: "[a.md:3, 13-18]" means a.md:3 and a.md:13-18.
+      let last = null, found = false;
+      const chips = inner.split(/[;,]\s+/).map(ref => {
+        ref = ref.trim();
+        const key = last && /^(p\d+|\d+(\s*-\s*\d+)?)$/.test(ref) ? `${last}:${ref}` : ref;
+        last = key.includes(":") ? key.slice(0, key.lastIndexOf(":")) : null;
+        const st = status[key];
+        if (!st) return ref;
+        found = true;
+        return `<a class="${cls(st)}" href="#src-${encodeURIComponent(key)}">${key}</a>`;
+      });
+      return found ? chips.join(" ") : m;
+    });
+  let html = "", list = null;
+  const close = () => { if (list) { html += `</${list}>`; list = null; } };
+  for (const line of md.split("\n")) {
+    let m;
+    if ((m = line.match(/^(#{1,4})\s+(.*)/))) { close(); html += `<h3>${inline(m[2])}</h3>`; }
+    else if ((m = line.match(/^\s*[-*+]\s+(.*)/))) {
+      if (list !== "ul") { close(); html += "<ul>"; list = "ul"; } html += `<li>${inline(m[1])}</li>`; }
+    else if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) {
+      if (list !== "ol") { close(); html += "<ol>"; list = "ol"; } html += `<li>${inline(m[1])}</li>`; }
+    else if (line.trim() === "" || /^-{3,}$/.test(line.trim())) { close(); }
+    else { close(); html += `<p>${inline(line)}</p>`; }
+  }
+  close();
+  return html;
+}
+
+function show(id, on = true) { $(id).hidden = !on; }
+
+$("f").onsubmit = async (e) => {
+  e.preventDefault();
+  const question = $("q").value.trim();
+  if (!question) return;
+  $("go").disabled = true;
+  $("steps").innerHTML = '<div><span class="spin"></span>thinking…</div>';
+  ["answer", "stats", "sources", "verify", "judgeOut"].forEach(id => $(id).innerHTML = "");
+  show("stepsCard"); show("answerCard", false); show("sourcesCard", false);
+
+  const addStep = (text) => {
+    const spin = $("steps").querySelector(".spin")?.parentElement;
+    if (spin) spin.remove();
+    $("steps").insertAdjacentHTML("beforeend", `<div>${esc(text)}</div>`);
+    $("steps").insertAdjacentHTML("beforeend", '<div><span class="spin"></span>working…</div>');
+  };
+
+  try {
+    const resp = await fetch("/api/ask", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ question, web: $("web").checked, judge: $("judge").checked }) });
+    if (!resp.ok) throw new Error("Server error " + resp.status);
+    const reader = resp.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const kind = chunk.match(/^event: (.*)$/m)?.[1];
+        const data = JSON.parse(chunk.match(/^data: (.*)$/m)?.[1] || "{}");
+        if (kind === "step") addStep(data.tool === "judge" ? "judge checks each claim"
+          : `${data.tool}(${Object.entries(data.args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")})`);
+        if (kind === "repair") addStep(`citation check failed (${data.summary}): asking the agent to fix it`);
+        if (kind === "error") throw new Error(data.message);
+        if (kind === "done") finish(data);
+      }
+    }
+  } catch (err) {
+    $("steps").insertAdjacentHTML("beforeend", `<div class="error">${esc(err.message)}</div>`);
+  } finally {
+    $("steps").querySelector(".spin")?.parentElement.remove();
+    $("go").disabled = false;
+  }
+};
+
+function finish(d) {
+  const status = Object.fromEntries(d.sources.map(s => [s.cite, s.status]));
+  $("answer").innerHTML = render(d.answer || "(no answer)", status);
+  const s = d.stats;
+  $("stats").textContent = `${s.model} · ${s.calls} model calls · ${s.tools} tool calls · ` +
+    `${s.tokens.toLocaleString()} tokens · ${s.cost == null ? "cost n/a" : "$" + s.cost.toFixed(4)} · ${s.seconds}s`;
+  show("answerCard");
+  $("sources").innerHTML = d.sources.length ? d.sources.map(x => `
+    <div class="source" id="src-${encodeURIComponent(x.cite)}">
+      ${ICON[x.status] || "❌"} <span class="${cls(x.status)}">${esc(x.cite)}</span>
+      ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">open</a>` : ""}
+      ${x.detail ? `<span class="stats"> ${esc(x.detail)}</span>` : ""}
+      ${x.excerpt ? `<div class="excerpt">${esc(x.excerpt)}</div>` : ""}
+    </div>`).join("") : '<p class="stats">No citations in this answer.</p>';
+  $("verify").textContent = d.citations + (d.repairs ? ` (after ${d.repairs} automatic repair)` : "");
+  if (d.judge) $("judgeOut").innerHTML = `<p class="stats">${esc(d.judge.summary)}</p>` +
+    d.judge.flagged.map(f => `<p class="flag">⚠️ ${esc(f.verdict)}: “${esc(f.claim)}” — ${esc(f.reason)}</p>`).join("");
+  show("sourcesCard");
+}
+</script>
+</body>
+</html>

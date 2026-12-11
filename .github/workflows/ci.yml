@@ -19,3 +19,16 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check src tests
       - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t citewise .
+      - name: Container starts and serves the UI (no API key needed for this check)
+        run: |
+          docker run -d --name cw -p 8000:8000 citewise
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/ > page.html && break; sleep 1; done
+          grep -q "<title>citewise</title>" page.html
+          curl -sf http://localhost:8000/api/config
+          docker logs cw

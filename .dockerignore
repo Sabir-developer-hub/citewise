@@ -1,0 +1,11 @@
+.git
+.github
+.venv
+.env
+**/__pycache__
+**/.citewise
+.pytest_cache
+.ruff_cache
+evals/runs
+docs
+tests

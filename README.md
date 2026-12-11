@@ -2,8 +2,12 @@
 
 A research agent that answers questions from your documents and the web, **cites every claim** down to the exact lines, and reports what each answer cost.
 
-> Status: early development (milestone 5 of 7). See the roadmap below.
+> Status: early development (milestone 6 of 7). See the roadmap below.
 > Example outputs: [board briefing from documents + PDF](examples/reports/board-briefing.md) · [web research report](examples/reports/rag-explainer.md)
+
+![citewise web UI: a question, the agent's live steps, an answer with checked citations and the source list](docs/demo.gif)
+
+*The local web UI (`citewise serve`): live agent steps, citation chips coloured by verification status, and source excerpts. Real run on Gemini 3.1 Flash-Lite: 4/4 citations verified, 4/4 claims supported by the judge, $0.0015, 5.6 s.*
 
 ## Why
 
@@ -69,6 +73,24 @@ without the CONCURRENTLY option [postmortem-2026-03-14.md:7-8]. ... The incident
 
 Set `CITEWISE_PROVIDER` in `.env` to change the default. Costs come from a dated price table in `pricing.py` (override with `CITEWISE_PRICES=prices.json`); on Gemini's free tier the reported cost is what the same run would cost on the paid tier, and local models cost $0.
 
+## Web UI
+
+```bash
+pip install -e ".[web]"
+citewise serve --docs examples/handbook        # then open http://127.0.0.1:8000
+```
+
+One page, no build step and no JavaScript libraries: ask a question, watch each tool call stream in, and read the answer with every citation shown as a chip (green: verified, amber: search snippet only, red: failed). Sources are listed with the exact cited text, and an optional switch runs the judge on each claim. The document folder is fixed when the server starts and the server listens only on this computer by default, so the page cannot point the agent at other files.
+
+**Docker** (API keys come from your `.env` at run time, never baked into the image):
+
+```bash
+docker build -t citewise .
+docker run --rm -p 8000:8000 --env-file .env citewise   # then open http://localhost:8000
+```
+
+CI builds the image on every push and checks that the container serves the page.
+
 ## Commands
 
 | Command | What it does |
@@ -79,6 +101,7 @@ Set `CITEWISE_PROVIDER` in `.env` to change the default. Costs come from a dated
 | `citewise report "<question>" [--docs <folder>] --out report.md` | Same agent, written up as a Markdown report with an executive summary, a source list with quoted excerpts, and the verification results. Add `--judge` (also on `ask`) to have a second model check each claim against its cited passage. |
 | `citewise eval-answers --cases <file.jsonl> --docs <folder>` | Run the agent on a question set and score fact recall, abstention, citations and claim support. Resumable. |
 | `citewise eval-judge --cases <file.jsonl> --docs <folder>` | Measure the judge against hand-labelled verdicts. |
+| `citewise serve [--docs <folder>]` | Local web UI (see [Web UI](#web-ui)). |
 | `citewise eval-retrieval --docs <folder> --cases <file.jsonl>` | Score search quality (recall@k, MRR) on a labelled test set and compare modes. |
 
 ## How it works
@@ -205,7 +228,7 @@ Caveats: 12 questions is a small sample, and the 3.5 Flash-Lite run was judged b
 - [x] **M3 Web search and reports**: web search (Wikipedia/Tavily), PDF support, citation checking with automatic repair, Markdown reports, redirect-safe fetching
 - [x] **M4 Answer evals**: answer question set, claim-support judge, judge calibration set, resumable eval runs, regression checks in CI
 - [x] **M5 More providers**: OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, Groq, OpenRouter...), dated price table with overrides, `compare-runs` model comparison
-- [ ] **M6 Web UI and deployment**: streaming UI, Docker, live demo
+- [x] **M6 Web UI**: streaming single-page UI (`citewise serve`), Docker image checked in CI, demo recording
 - [ ] **M7 Benchmarks**: cost, latency and quality comparison across models and settings
 
 ## Development

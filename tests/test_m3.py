@@ -261,3 +261,9 @@ def test_wikipedia_tool_description_guides_queries():
     spec = tool_from_function(make_web_search(WikipediaSearch(http=lambda *a, **k: {}))).spec
     assert spec.description.startswith("Search Wikipedia")
     assert "short topic keywords" in spec.description
+
+
+def test_parse_shorthand_multi_citations():
+    cites = parse_citations("A [pm.md:3, 13-18]. B [r.pdf:p2; p5]. C [x] [9, 10].")
+    assert [c.raw for c in cites] == ["pm.md:3", "pm.md:13-18", "r.pdf:p2", "r.pdf:p5"]
+    assert (cites[1].start, cites[1].end) == (13, 18) and cites[3].page == 5
