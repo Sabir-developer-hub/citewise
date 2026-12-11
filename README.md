@@ -2,7 +2,7 @@
 
 A research agent that answers questions from your documents and the web, **cites every claim** down to the exact lines, and reports what each answer cost.
 
-> Status: early development (milestone 6 of 7). See the roadmap below.
+> Status: all 7 planned milestones are done. See the roadmap below.
 > Example outputs: [board briefing from documents + PDF](examples/reports/board-briefing.md) · [web research report](examples/reports/rag-explainer.md)
 
 ![citewise web UI: a question, the agent's live steps, an answer with checked citations and the source list](docs/demo.gif)
@@ -34,7 +34,7 @@ citewise runs on a hosted language model, so it needs **your own API key** befor
 **A paid key is recommended.** citewise works on Gemini's free tier (every result in this README was produced on it), but:
 
 - **Speed and quality depend on the provider and model behind your key.** Answers, citation accuracy and latency all change with the model; the numbers below are for Gemini 3.1 Flash-Lite and will differ on other models.
-- **Free tiers are rate-limited.** Some Gemini models allow only about 20 requests per day, and one question takes 3 to 10 model calls. Free tiers can also run slower and may use your prompts for training. A paid key removes these limits, and a typical question costs a fraction of a cent (see the cost column in [Model comparison](#model-comparison)).
+- **Free tiers are rate-limited.** Some Gemini models allow only about 20 requests per day, and one question takes 3 to 10 model calls. Free tiers can also run slower and may use your prompts for training. A paid key removes these limits, and a typical question costs a fraction of a cent (see the cost column in [Benchmarks](#benchmarks)).
 - Document search uses Gemini embeddings, so `citewise index` needs a `GEMINI_API_KEY` even when another provider answers. Without one, use `citewise index <folder> --embedder none` for keyword search.
 
 ## Quick start
@@ -202,22 +202,30 @@ citewise ask "Have the outage action items been completed?" --docs examples/hand
 
 Eval runs save each case as it finishes, so a run stopped by a free-tier quota resumes where it left off; `--rejudge` re-scores saved answers with the current judge without re-running the agent. The [answer-evals workflow](.github/workflows/answer-evals.yml) runs both weekly and on pull requests that touch the agent, and fails if the judge passes a bad claim or quality drops below the thresholds (it skips when no `GEMINI_API_KEY` secret is set).
 
-## Model comparison
+## Benchmarks
 
-The same 12-question answer eval on two Gemini models (free tier; cost is the paid-tier price per question, from the dated table in `pricing.py`):
+The same 12 handbook questions, four configurations, every answer scored by the same judge (gemini-3.5-flash-lite). Free tier; cost is the paid-tier price per question from the dated table in `pricing.py`.
 
-| agent model | fact recall | correct abstention | citations verified | claims supported | p50 latency | cost / question |
+| configuration | fact recall | correct abstention | citations verified | claims supported | p50 latency | cost / question |
 |---|---|---|---|---|---|---|
-| gemini-3.1-flash-lite | **100%** | 100% | 100% | 89% | 20 s | **~$0.0016** |
-| gemini-3.5-flash-lite | 93% | 100% | 100% | 89% | 20 s | $0.0024 |
+| **baseline**: gemini-3.1-flash-lite, vector search, 1 repair round | **100%** | 100% | 100% | **89%** | 20 s | ~$0.0016 |
+| newer model: gemini-3.5-flash-lite | 93% | 100% | 100% | 89% | 20 s | $0.0024 |
+| keyword (BM25) search instead of embeddings | 100% | 100% | 100% | 81% | **11 s** | $0.0014 |
+| citation repair turned off | 93% | 100% | 100% | 76% | 13 s | **$0.0012** |
 
 ```bash
-citewise compare-runs evals/runs/gemini-3.1-flash-lite evals/runs/gemini-3.5-flash-lite
+python scripts/benchmark.py            # runs what is missing (resumable), writes evals/runs/BENCHMARKS.md
+citewise compare-runs evals/runs/gemini-3.1-flash-lite evals/runs/3.1-flash-lite-no-repair
 ```
 
-**The newer, pricier model was not better here.** It missed two reference facts and cost about 50% more per question, mostly because it used more tokens. Its three unsupported claims came from one answer (`eu-data`), whose citations stopped a line short of the sentence they needed. That is a different failure from the older model's wrong-line citations, but just as invisible without the judge. The lesson is to run the eval on your own questions before switching models.
+What this shows:
 
-Caveats: 12 questions is a small sample, and the 3.5 Flash-Lite run was judged by the same model (to stay within free-tier quotas), so self-judging bias is possible. The [run folders](evals/runs/) hold every answer and verdict.
+- **The newer, pricier model was not better.** It missed two reference facts and cost about 50% more per question, mostly from extra tokens. Run the eval on your own questions before switching models.
+- **Every configuration passed the citation checker at 100%, but the judge still found unsupported claims.** A citation can point to a real line the agent read and still not back the sentence (for example, citing a section heading). That gap is why the claim judge exists.
+- **Keyword search was about twice as fast** (no embedding calls) and found every fact, but fewer claims were fully supported. With handbook-style documents that use the same words as the questions, BM25 is a reasonable cheap default; embeddings help when wording differs.
+- **Turning off the repair round saved about 25% in cost**, but claim support and fact recall dropped. Repair only fired once in the baseline, so part of that gap is run-to-run variation.
+
+Caveats, stated plainly: 12 questions is a small sample and each configuration ran once, so differences of one or two claims are within noise. The keyword run has 11 of 12 questions; the free-tier daily quota ran out before the last one, and re-running the script finishes it. The judge is the same model as the second row's agent, so that row may benefit from self-judging bias. Every answer and verdict is in [evals/runs](evals/runs/).
 
 **OpenAI and local models.** `--provider openai` (also LM Studio, vLLM, Groq or OpenRouter through `OPENAI_BASE_URL`) and `--provider ollama` share one Chat Completions adapter. It is covered by offline tests against the SDK's real response types, including recovery when a small model emits broken tool-call JSON. It has not yet been run live in this repo: no OpenAI key was used, and the local model download was skipped. Results from those runs would be a welcome contribution.
 
@@ -229,7 +237,7 @@ Caveats: 12 questions is a small sample, and the 3.5 Flash-Lite run was judged b
 - [x] **M4 Answer evals**: answer question set, claim-support judge, judge calibration set, resumable eval runs, regression checks in CI
 - [x] **M5 More providers**: OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, Groq, OpenRouter...), dated price table with overrides, `compare-runs` model comparison
 - [x] **M6 Web UI**: streaming single-page UI (`citewise serve`), Docker image checked in CI, demo recording
-- [ ] **M7 Benchmarks**: cost, latency and quality comparison across models and settings
+- [x] **M7 Benchmarks**: resumable benchmark script comparing models, search modes and the repair loop on quality, latency and cost
 
 ## Development
 
