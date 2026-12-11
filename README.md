@@ -2,7 +2,7 @@
 
 A research agent that answers questions from your documents and the web, **cites every claim** down to the exact lines, and reports what each answer cost.
 
-> Status: early development (milestone 4 of 7). See the roadmap below.
+> Status: early development (milestone 5 of 7). See the roadmap below.
 > Example outputs: [board briefing from documents + PDF](examples/reports/board-briefing.md) · [web research report](examples/reports/rag-explainer.md)
 
 ## Why
@@ -10,21 +10,39 @@ A research agent that answers questions from your documents and the web, **cites
 Most "chat with your docs" demos stop at a happy-path screenshot. citewise is built like production software:
 
 - **Its own agent loop**, not a framework: tool calls, parallel execution, step limits, error recovery.
-- **Provider-agnostic**: the loop talks to a small `Provider` interface. Gemini and Claude are supported; OpenAI and local models are planned.
+- **Provider-agnostic**: the loop talks to a small `Provider` interface. Gemini, Claude, OpenAI and local models (Ollama) are supported, plus any OpenAI-compatible server.
 - **Citations that are checked, then repaired**: every citation is verified against what the agent actually read in the run. Failures (a source never opened, a line range that does not exist, a search snippet cited as if it were the page) are sent back to the agent, which must read the source or drop the claim.
 - **Retrieval that is measured, not assumed**: a labelled test set decides the search defaults (see [Retrieval results](#retrieval-results)).
 - **Cost and latency tracking** on every run: tokens, prompt-cache hits, dollars and seconds.
 - **Safe tools**: document access is sandboxed to one folder (hidden files excluded), and the web reader blocks private and local addresses (SSRF protection). Tool output is treated as data, not instructions.
 - **Tested offline**: a scripted fake provider and a hashing embedder let everything run in CI without an API key.
 
+## Before you start: you need an API key
+
+citewise runs on a hosted language model, so it needs **your own API key** before it can answer anything. Keys go in a file named **`.env` in the project's root folder** (next to `pyproject.toml`):
+
+1. Copy the template: `copy .env.example .env` (Windows) or `cp .env.example .env` (macOS/Linux).
+2. Open `.env` and fill in the key for the provider you use, e.g. `GEMINI_API_KEY=...`, `ANTHROPIC_API_KEY=...` or `OPENAI_API_KEY=...`.
+3. Set `CITEWISE_PROVIDER` in the same file to `gemini`, `claude` or `openai`.
+
+`.env` is listed in `.gitignore`: never commit it or share your key. Get a key from [Google AI Studio](https://aistudio.google.com/apikey), the [Anthropic Console](https://console.anthropic.com/) or the [OpenAI platform](https://platform.openai.com/api-keys).
+
+**A paid key is recommended.** citewise works on Gemini's free tier (every result in this README was produced on it), but:
+
+- **Speed and quality depend on the provider and model behind your key.** Answers, citation accuracy and latency all change with the model; the numbers below are for Gemini 3.1 Flash-Lite and will differ on other models.
+- **Free tiers are rate-limited.** Some Gemini models allow only about 20 requests per day, and one question takes 3 to 10 model calls. Free tiers can also run slower and may use your prompts for training. A paid key removes these limits, and a typical question costs a fraction of a cent (see the cost column in [Model comparison](#model-comparison)).
+- Document search uses Gemini embeddings, so `citewise index` needs a `GEMINI_API_KEY` even when another provider answers. Without one, use `citewise index <folder> --embedder none` for keyword search.
+
 ## Quick start
 
 ```bash
+git clone https://github.com/Sabir-developer-hub/citewise.git
+cd citewise
 python -m venv .venv
 .venv\Scripts\activate          # Windows  (source .venv/bin/activate on macOS/Linux)
 pip install -e ".[dev]"
 
-copy .env.example .env          # then add GEMINI_API_KEY (free tier) or ANTHROPIC_API_KEY
+copy .env.example .env          # then put your API key in .env (see above)
 
 citewise index examples/handbook                      # chunk + embed the documents
 citewise ask "Our dashboards went down in March. What caused it and what are we doing about it?" --docs examples/handbook --no-web
@@ -45,8 +63,11 @@ without the CONCURRENTLY option [postmortem-2026-03-14.md:7-8]. ... The incident
 |---|---|---|---|
 | Google Gemini | `--provider gemini` | `GEMINI_API_KEY` | `gemini-3.1-flash-lite` (free tier) |
 | Anthropic Claude | `--provider claude` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
+| OpenAI | `--provider openai` | `OPENAI_API_KEY` | `gpt-5.4-mini` |
+| Local models (Ollama) | `--provider ollama` | none | `qwen3:4b` |
+| Any OpenAI-compatible server (LM Studio, vLLM, Groq, OpenRouter) | `--provider openai` + `OPENAI_BASE_URL` | the server's key | `--model ...` |
 
-Set `CITEWISE_PROVIDER` in `.env` to change the default.
+Set `CITEWISE_PROVIDER` in `.env` to change the default. Costs come from a dated price table in `pricing.py` (override with `CITEWISE_PRICES=prices.json`); on Gemini's free tier the reported cost is what the same run would cost on the paid tier, and local models cost $0.
 
 ## Commands
 
@@ -76,6 +97,8 @@ answer ─► citation check (against the run's tool outputs) ─► failures? �
 
 - `citations.py`: parses `[file.md:12-18]`, `[report.pdf:p3]` and `[https://...]` citations and checks each one: does the source exist, is the range inside it, and did a tool return that passage during the run.
 - `evals/judge.py`: the claim-support judge; each claim is shown with only its own cited passages and their section headings. `evals/judge_calibration.py` measures it.
+- `providers/openai_compat.py`: one adapter for every Chat Completions server; broken tool-call JSON from small models becomes a recoverable tool error.
+- `pricing.py`: dated per-model prices with prefix matching for versioned model names and a JSON override.
 - `verify.py`: sends failed citations back to the agent in the same conversation for one repair round (configurable with `--repairs`).
 - `tools/websearch.py`: `web_search` with a Wikipedia backend (no key) or Tavily (`TAVILY_API_KEY`). `fetch_url` re-checks every redirect hop against private addresses, reads Wikipedia as clean article text, and reads linked PDFs.
 - `rag/chunker.py`: splits Markdown at headings and Python at `class`/`def`, and PDFs by page, keeping exact line ranges so every passage can be cited as `file:start-end` or `file.pdf:pN`.
@@ -156,13 +179,32 @@ citewise ask "Have the outage action items been completed?" --docs examples/hand
 
 Eval runs save each case as it finishes, so a run stopped by a free-tier quota resumes where it left off; `--rejudge` re-scores saved answers with the current judge without re-running the agent. The [answer-evals workflow](.github/workflows/answer-evals.yml) runs both weekly and on pull requests that touch the agent, and fails if the judge passes a bad claim or quality drops below the thresholds (it skips when no `GEMINI_API_KEY` secret is set).
 
+## Model comparison
+
+The same 12-question answer eval on two Gemini models (free tier; cost is the paid-tier price per question, from the dated table in `pricing.py`):
+
+| agent model | fact recall | correct abstention | citations verified | claims supported | p50 latency | cost / question |
+|---|---|---|---|---|---|---|
+| gemini-3.1-flash-lite | **100%** | 100% | 100% | 89% | 20 s | **~$0.0016** |
+| gemini-3.5-flash-lite | 93% | 100% | 100% | 89% | 20 s | $0.0024 |
+
+```bash
+citewise compare-runs evals/runs/gemini-3.1-flash-lite evals/runs/gemini-3.5-flash-lite
+```
+
+**The newer, pricier model was not better here.** It missed two reference facts and cost about 50% more per question, mostly because it used more tokens. Its three unsupported claims came from one answer (`eu-data`), whose citations stopped a line short of the sentence they needed. That is a different failure from the older model's wrong-line citations, but just as invisible without the judge. The lesson is to run the eval on your own questions before switching models.
+
+Caveats: 12 questions is a small sample, and the 3.5 Flash-Lite run was judged by the same model (to stay within free-tier quotas), so self-judging bias is possible. The [run folders](evals/runs/) hold every answer and verdict.
+
+**OpenAI and local models.** `--provider openai` (also LM Studio, vLLM, Groq or OpenRouter through `OPENAI_BASE_URL`) and `--provider ollama` share one Chat Completions adapter. It is covered by offline tests against the SDK's real response types, including recovery when a small model emits broken tool-call JSON. It has not yet been run live in this repo: no OpenAI key was used, and the local model download was skipped. Results from those runs would be a welcome contribution.
+
 ## Roadmap
 
 - [x] **M1 Agent core**: provider interface, Gemini and Claude adapters, tool registry, document and web tools, CLI, cost tracking, tests, CI
 - [x] **M2 Retrieval (RAG)**: structure-aware chunking, embeddings, persistent incremental index, keyword/vector/hybrid search, retrieval evals
 - [x] **M3 Web search and reports**: web search (Wikipedia/Tavily), PDF support, citation checking with automatic repair, Markdown reports, redirect-safe fetching
 - [x] **M4 Answer evals**: answer question set, claim-support judge, judge calibration set, resumable eval runs, regression checks in CI
-- [ ] **M5 More providers**: OpenAI and local models (Ollama), plus a per-model price table for Gemini
+- [x] **M5 More providers**: OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, Groq, OpenRouter...), dated price table with overrides, `compare-runs` model comparison
 - [ ] **M6 Web UI and deployment**: streaming UI, Docker, live demo
 - [ ] **M7 Benchmarks**: cost, latency and quality comparison across models and settings
 

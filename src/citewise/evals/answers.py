@@ -236,3 +236,63 @@ def scorecard(results: list[CaseResult], title: str = "Answer eval") -> str:
     for r, f in missed:
         lines.append(f"- **{r.id}**, missing fact: {f}")
     return "\n".join(line for line in lines if line is not None) + "\n"
+
+
+def run_summary(results: list[CaseResult]) -> dict:
+    """Headline numbers for one eval run, for comparing models side by side."""
+    from citewise.pricing import cost_usd
+    from citewise.types import Usage
+
+    answerable = [r for r in results if r.answerable]
+    unanswerable = [r for r in results if not r.answerable]
+    facts_total = sum(len(r.facts) for r in answerable)
+    claims = [c for r in results for c in r.claims]
+    lat = sorted(r.latency_s for r in results)
+    costs, estimated = [], False
+    for r in results:
+        if r.cost_usd is not None:
+            costs.append(r.cost_usd)
+        else:  # older runs: estimate from saved token counts (cache split unknown)
+            c = cost_usd(r.agent_model, Usage(r.input_tokens, r.output_tokens))
+            if c is not None:
+                costs.append(c)
+                estimated = True
+    return {
+        "model": ", ".join(sorted({r.agent_model for r in results if r.agent_model})),
+        "judge": ", ".join(sorted({r.judge_model for r in results if r.judge_model})),
+        "cases": len(results),
+        "fact_recall": sum(sum(r.facts_present) for r in answerable) / facts_total
+        if facts_total else None,
+        "abstention": sum(1 for r in unanswerable if r.abstention_correct) / len(unanswerable)
+        if unanswerable else None,
+        "citations_ok": sum(r.citations_verified for r in results)
+        / max(1, sum(r.citations_total for r in results)),
+        "supported": sum(c["verdict"] == "supported" for c in claims) / len(claims)
+        if claims else None,
+        "repairs": sum(1 for r in results if r.repairs),
+        "calls": sum(r.model_calls for r in results) / max(1, len(results)),
+        "latency_p50": lat[len(lat) // 2] if lat else None,
+        "cost_per_q": sum(costs) / len(costs) if len(costs) == len(results) and costs else None,
+        "cost_estimated": estimated,
+        "tokens_per_q": sum(r.input_tokens + r.output_tokens for r in results)
+        / max(1, len(results)),
+    }
+
+
+def compare_table(runs: dict[str, list[CaseResult]]) -> str:
+    """Markdown table comparing several eval runs (e.g. one per model)."""
+    lines = [
+        "| run | agent model | fact recall | abstention | citations ok | claims supported "
+        "| repairs | calls/q | tokens/q | p50 latency | cost/q |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name, results in runs.items():
+        s = run_summary(results)
+        cost = ("n/a" if s["cost_per_q"] is None
+                else ("~" if s["cost_estimated"] else "") + f"${s['cost_per_q']:.5f}")
+        latency = "n/a" if s["latency_p50"] is None else f"{s['latency_p50']:.0f}s"
+        lines.append(
+            f"| {name} | {s['model']} | {_pct(s['fact_recall'])} | {_pct(s['abstention'])} | "
+            f"{_pct(s['citations_ok'])} | {_pct(s['supported'])} | {s['repairs']}/{s['cases']} "
+            f"| {s['calls']:.1f} | {s['tokens_per_q']:,.0f} | {latency} | {cost} |")
+    return "\n".join(lines) + "\n"

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from citewise.agent import Agent
-from citewise.providers import get_provider
+from citewise.providers import PROVIDERS, get_provider
 from citewise.tools import DocumentLibrary, ToolRegistry, fetch_url
 from citewise.types import ToolCall, ToolResult
 
@@ -57,7 +57,14 @@ def _fail(e: Exception) -> int:
         return 2
     print(f"error: {name}: {msg}", file=sys.stderr)
     if "Authentication" in name or "api_key" in msg.lower():
-        print("hint: put ANTHROPIC_API_KEY or GEMINI_API_KEY in a .env file", file=sys.stderr)
+        print("hint: put ANTHROPIC_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY in a .env file",
+              file=sys.stderr)
+    elif name == "APIConnectionError" and "11434" in os.environ.get("OLLAMA_HOST", "11434"):
+        print("hint: is Ollama running? Start the Ollama app, then `ollama pull <model>`",
+              file=sys.stderr)
+    elif name == "NotFoundError" and "model" in msg.lower():
+        print("hint: model not found; for Ollama run `ollama pull <model>` first",
+              file=sys.stderr)
     return 2
 
 
@@ -166,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     agent_args.add_argument("--no-web", action="store_true",
                             help="no web search or web pages: documents only")
     agent_args.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
-                            choices=["claude", "gemini"])
+                            choices=PROVIDERS)
     agent_args.add_argument("--model", help="model id (provider default if omitted)")
     agent_args.add_argument("--effort", default="medium",
                             choices=["low", "medium", "high", "xhigh"])
@@ -216,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     ea.add_argument("--docs", help="document folder (omit for web-only cases)")
     ea.add_argument("--no-web", action="store_true")
     ea.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
-                    choices=["claude", "gemini"])
+                    choices=PROVIDERS)
     ea.add_argument("--model")
     ea.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
     ea.add_argument("--max-steps", type=int, default=12)
@@ -237,11 +244,26 @@ def main(argv: list[str] | None = None) -> int:
     ej.add_argument("--cases", required=True)
     ej.add_argument("--docs", required=True)
     ej.add_argument("--provider", default=os.environ.get("CITEWISE_PROVIDER", "claude"),
-                    choices=["claude", "gemini"])
+                    choices=PROVIDERS)
     ej.add_argument("--max-false-passes", type=int,
                     help="exit with code 3 if more bad claims than this are judged supported")
 
+    cr = sub.add_parser("compare-runs", help="compare saved eval-answers runs side by side")
+    cr.add_argument("runs", nargs="+", help="eval-answers output folders")
+
     args = ap.parse_args(argv)
+    if args.cmd == "compare-runs":
+        from citewise.evals.answers import compare_table, load_results
+
+        runs = {}
+        for folder in args.runs:
+            results = list(load_results(Path(folder) / "results.jsonl").values())
+            if not results:
+                print(f"warning: no results in {folder}", file=sys.stderr)
+                continue
+            runs[Path(folder).name] = results
+        print(compare_table(runs))
+        return 0 if runs else 1
     if args.cmd == "eval-judge":
         from citewise.evals.judge_calibration import calibrate, load_calibration
 

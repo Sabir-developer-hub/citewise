@@ -1,7 +1,9 @@
 from citewise.providers.base import Conversation, Provider
 from citewise.providers.fake import FakeProvider
 
-__all__ = ["Conversation", "Provider", "FakeProvider", "get_provider"]
+__all__ = ["Conversation", "Provider", "FakeProvider", "PROVIDERS", "get_provider"]
+
+PROVIDERS = ("claude", "gemini", "openai", "ollama")
 
 
 def get_provider(name: str, **kwargs) -> Provider:
@@ -14,4 +16,8 @@ def get_provider(name: str, **kwargs) -> Provider:
         from citewise.providers.gemini import GeminiProvider
 
         return GeminiProvider(**kwargs)
-    raise ValueError(f"unknown provider {name!r} (available: claude, gemini)")
+    if name in ("openai", "ollama"):
+        from citewise.providers.openai_compat import OpenAICompatProvider
+
+        return OpenAICompatProvider(preset=name, **kwargs)
+    raise ValueError(f"unknown provider {name!r} (available: {', '.join(PROVIDERS)})")
