@@ -67,11 +67,15 @@ class GeminiConversation:
         parts: list[types.Part] = []
         for r in tool_results or []:
             key = "error" if r.is_error else "result"
+            # Built directly: older google-genai versions (the newest available on
+            # Python 3.10) have no `id` argument on Part.from_function_response.
             parts.append(
-                types.Part.from_function_response(
-                    name=self._call_names.get(r.call_id, "unknown"),
-                    response={key: r.content},
-                    id=r.call_id,
+                types.Part(
+                    function_response=types.FunctionResponse(
+                        name=self._call_names.get(r.call_id, "unknown"),
+                        response={key: r.content},
+                        id=r.call_id,
+                    )
                 )
             )
         if user_text:
