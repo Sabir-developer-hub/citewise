@@ -2,7 +2,7 @@
 
 A research agent that answers questions from your documents and the web, **cites every claim** down to the exact lines, and reports what each answer cost.
 
-> Status: early development (milestone 3 of 7). See the roadmap below.
+> Status: early development (milestone 4 of 7). See the roadmap below.
 > Example outputs: [board briefing from documents + PDF](examples/reports/board-briefing.md) · [web research report](examples/reports/rag-explainer.md)
 
 ## Why
@@ -55,7 +55,9 @@ Set `CITEWISE_PROVIDER` in `.env` to change the default.
 | `citewise index <folder>` | Chunk and embed every document (Markdown, text, code, PDF). Re-running only re-embeds changed files. Use `--embedder none` for keyword search without an API. |
 | `citewise search "<query>" --docs <folder>` | Show the top passages with citations. No LLM involved: fast and free. |
 | `citewise ask "<question>" [--docs <folder>]` | The agent: searches documents and/or the web, reads, answers with checked citations. Updates a stale index automatically. `--no-web` keeps it offline, `-v` shows tool results, `--strict` exits non-zero if a citation fails. |
-| `citewise report "<question>" [--docs <folder>] --out report.md` | Same agent, written up as a Markdown report with an executive summary, a source list with quoted excerpts, and the verification results. |
+| `citewise report "<question>" [--docs <folder>] --out report.md` | Same agent, written up as a Markdown report with an executive summary, a source list with quoted excerpts, and the verification results. Add `--judge` (also on `ask`) to have a second model check each claim against its cited passage. |
+| `citewise eval-answers --cases <file.jsonl> --docs <folder>` | Run the agent on a question set and score fact recall, abstention, citations and claim support. Resumable. |
+| `citewise eval-judge --cases <file.jsonl> --docs <folder>` | Measure the judge against hand-labelled verdicts. |
 | `citewise eval-retrieval --docs <folder> --cases <file.jsonl>` | Score search quality (recall@k, MRR) on a labelled test set and compare modes. |
 
 ## How it works
@@ -73,6 +75,7 @@ answer ─► citation check (against the run's tool outputs) ─► failures? �
 ```
 
 - `citations.py`: parses `[file.md:12-18]`, `[report.pdf:p3]` and `[https://...]` citations and checks each one: does the source exist, is the range inside it, and did a tool return that passage during the run.
+- `evals/judge.py`: the claim-support judge; each claim is shown with only its own cited passages and their section headings. `evals/judge_calibration.py` measures it.
 - `verify.py`: sends failed citations back to the agent in the same conversation for one repair round (configurable with `--repairs`).
 - `tools/websearch.py`: `web_search` with a Wikipedia backend (no key) or Tavily (`TAVILY_API_KEY`). `fetch_url` re-checks every redirect hop against private addresses, reads Wikipedia as clean article text, and reads linked PDFs.
 - `rag/chunker.py`: splits Markdown at headings and Python at `class`/`def`, and PDFs by page, keeping exact line ranges so every passage can be cited as `file:start-end` or `file.pdf:pN`.
@@ -113,18 +116,52 @@ Two real runs with Gemini 3.1 Flash-Lite (free tier):
 | [Board briefing](examples/reports/board-briefing.md) (documents + PDF) | 8/8 verified | no repair needed |
 | [RAG explainer](examples/reports/rag-explainer.md) (web) | 0/5 verified: all 5 cited search snippets the agent never opened | 1/1 verified: the agent fetched the article and rewrote the report |
 
-Known limits, and what milestone 4 addresses:
+Known limits:
 
-- **A verified citation is not a supported claim.** The board briefing cites the right passage for "health checks were updated", but the source lists that as a *planned* action item. Checking that a passage actually supports the sentence needs a judge model.
+- **A verified citation is not a supported claim.** The board briefing cites the right passage for "health checks were updated", but the source lists that as a *planned* action item. Milestone 4's judge addresses this (below).
 - Web citations point at a whole page; document citations point at exact lines.
 - With Wikipedia as the only search backend, small models still write question-style queries that keyword search handles poorly. A Tavily key gives general web search.
+
+## Answer quality: evals and a calibrated judge
+
+Citation checks prove *where* a claim comes from. To check that the passage actually *supports* the claim, a judge model reads each cited sentence next to the exact text it cites and returns `supported`, `partial` (overstated, e.g. planned work described as done) or `unsupported`.
+
+**Answer eval** ([`evals/answers_handbook.jsonl`](evals/answers_handbook.jsonl)): 12 questions with reference facts, 2 of which the documents cannot answer (the right answer is "not in the sources"). Baseline, agent Gemini 3.1 Flash-Lite, judge Gemini 3.5 Flash-Lite ([scorecard](evals/runs/gemini-3.1-flash-lite/scorecard.md)):
+
+| metric | score |
+|---|---|
+| Fact recall | 100% (27/27) |
+| Correct abstention on unanswerable questions | 100% (2/2) |
+| Citations verified (deterministic) | 100% (26/26) |
+| Claims supported (judge) | 89% (25/28): 1 partial, 2 unsupported |
+| Latency p50 / max | 19.6 s / 45.9 s |
+
+Both unsupported claims are real errors the deterministic checker cannot see: the agent read the passage, but cited the wrong line (a section heading, and the sick-leave line for a claim about carrying over annual leave).
+
+**Evaluating the evaluator** ([`evals/judge_calibration.jsonl`](evals/judge_calibration.jsonl)): a judge is a model too, so it is measured against 28 hand-labelled claims (wrong lines, planned-vs-done, changed numbers, wrong document, dropped conditions). The key number is false passes: bad claims judged supported.
+
+| judge version | exact agreement | supported vs not | false passes |
+|---|---|---|---|
+| v1: all passages in one shared list | 93% | 100% | 0/13, but missed a wrong-line citation in a live run |
+| v2: each claim sees only its own passages | 89% | 93% | **2/13** |
+| **v3: v2 + each passage's section heading + sharper definitions** | **93–96%** | **100%** | **0/13** |
+
+v1 once approved a claim citing only a heading, borrowing support from a passage another claim cited. Isolating passages (v2) fixed that but made things worse: without context, "2. Add a runbook" read as completed work instead of an item under "Action items". v3 shows each passage with its section heading. Without the calibration set, v2 would have shipped.
+
+```bash
+citewise eval-answers --cases evals/answers_handbook.jsonl --docs examples/handbook --no-web --out eval-results
+citewise eval-judge --cases evals/judge_calibration.jsonl --docs examples/handbook --max-false-passes 0
+citewise ask "Have the outage action items been completed?" --docs examples/handbook --judge
+```
+
+Eval runs save each case as it finishes, so a run stopped by a free-tier quota resumes where it left off; `--rejudge` re-scores saved answers with the current judge without re-running the agent. The [answer-evals workflow](.github/workflows/answer-evals.yml) runs both weekly and on pull requests that touch the agent, and fails if the judge passes a bad claim or quality drops below the thresholds (it skips when no `GEMINI_API_KEY` secret is set).
 
 ## Roadmap
 
 - [x] **M1 Agent core**: provider interface, Gemini and Claude adapters, tool registry, document and web tools, CLI, cost tracking, tests, CI
 - [x] **M2 Retrieval (RAG)**: structure-aware chunking, embeddings, persistent incremental index, keyword/vector/hybrid search, retrieval evals
 - [x] **M3 Web search and reports**: web search (Wikipedia/Tavily), PDF support, citation checking with automatic repair, Markdown reports, redirect-safe fetching
-- [ ] **M4 Answer evals**: question set, claim-support judging (does the cited passage back the sentence?), answer correctness, regression runs in CI
+- [x] **M4 Answer evals**: answer question set, claim-support judge, judge calibration set, resumable eval runs, regression checks in CI
 - [ ] **M5 More providers**: OpenAI and local models (Ollama), plus a per-model price table for Gemini
 - [ ] **M6 Web UI and deployment**: streaming UI, Docker, live demo
 - [ ] **M7 Benchmarks**: cost, latency and quality comparison across models and settings
